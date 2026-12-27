@@ -1,11 +1,14 @@
 #include "../src/color.h"
+#include "../src/filter.h"
 #include "../src/settings.h"
 
 #include <windows.h>
+#include <magnification.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <numeric>
 
@@ -75,11 +78,55 @@ static void testSettings(const std::filesystem::path& root) {
     check(loadSettings(dir) == Settings{});
 }
 
-int main() {
+// ---- everything below changes the screen and only runs with --screen ----
+
+static Matrix current() {
+    MAGCOLOREFFECT effect{};
+    check(MagGetFullscreenColorEffect(&effect));
+    Matrix m;
+    std::memcpy(&m, &effect, sizeof(m));
+    return m;
+}
+
+static void setRaw(const Matrix& m) {
+    MAGCOLOREFFECT effect;
+    std::memcpy(&effect, &m, sizeof(effect));
+    check(MagSetFullscreenColorEffect(&effect));
+}
+
+static void testFilter() {
+    ScreenFilter f;
+    check(f.init());
+    if (!sameMatrix(current(), identityMatrix())) {  // someone else's filter: leave it alone
+        check(!"screen colour is already changed by another program");
+        return;
+    }
+    const Matrix A = buildMatrix(0, 0), B = buildMatrix(100, 0);
+    Matrix X = identityMatrix();
+    X[0][0] = X[1][1] = X[2][2] = 0.8f;
+
+    // apply, then restore
+    check(f.apply(A) == ApplyResult::Ok);
+    check(sameMatrix(current(), A));
+    Sleep(1000);
+    check(f.apply(B) == ApplyResult::Ok);
+    Sleep(1000);
+    check(f.restore() && sameMatrix(current(), identityMatrix()));
+    // a foreign matrix is left alone
+    setRaw(X);
+    check(f.apply(A) == ApplyResult::Foreign);
+    check(f.restore() && sameMatrix(current(), X));
+    setRaw(identityMatrix());
+}
+
+int main(int argc, char** argv) {
     const auto temp = std::filesystem::temp_directory_path() / ("eink-tests-" + std::to_string(GetCurrentProcessId()));
     testColor();
     testSettings(temp);
     std::filesystem::remove_all(temp);
+    if (argc > 1 && std::strcmp(argv[1], "--screen") == 0) {
+        testFilter();
+    }
     if (failures) {
         printf("%d check(s) failed\n", failures);
         return 1;
