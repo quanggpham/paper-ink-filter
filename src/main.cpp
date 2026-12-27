@@ -44,24 +44,22 @@ void tray(DWORD action, const wchar_t* info = nullptr) {
     }
 }
 
-// Tells the user and returns false when the screen colour could not be set.
+// One rule: whenever the colour cannot be set, the filter goes off completely and the user is told.
 bool applyColor(int grain) {
     const ApplyResult result = g_filter.apply(buildMatrix(g_settings.warmth, grain));
-    if (result == ApplyResult::Foreign)
-        tray(NIM_MODIFY, L"Một ứng dụng khác đang đổi màu màn hình. Hãy tắt nó rồi thử lại.");
-    else if (result == ApplyResult::Failed)
-        tray(NIM_MODIFY, L"Không đổi được màu màn hình.");
-    return result == ApplyResult::Ok;
-}
-
-void showGrain() {
-    if (!g_overlay.show(g_settings.grain)) applyColor(0);  // no grain, so nothing to compensate for
+    if (result == ApplyResult::Ok) return true;
+    g_overlay.hide();
+    g_filter.restore();  // leaves another program's matrix alone
+    g_on = false;
+    tray(NIM_MODIFY, result == ApplyResult::Foreign
+                         ? L"Một ứng dụng khác đang đổi màu màn hình. Hãy tắt nó rồi thử lại."
+                         : L"Không đổi được màu màn hình.");
+    return false;
 }
 
 bool applyFilter() {
     if (!applyColor(g_settings.grain)) return false;
-    showGrain();
-    return true;
+    return g_overlay.show(g_settings.grain) || applyColor(0);  // no grain, so nothing to compensate for
 }
 
 void turnOff() {
@@ -88,8 +86,8 @@ LRESULT CALLBACK dialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (reinterpret_cast<HWND>(lp) == g_warmth) {
             g_settings.warmth = trackPos(g_warmth);
             if (g_on) applyColor(g_overlay.windows().empty() ? 0 : g_settings.grain);
-        } else if (LOWORD(wp) == TB_ENDTRACK && g_settings.grain != trackPos(g_grain)) {
-            g_settings.grain = trackPos(g_grain);  // rebuilding the noise is slow, so only on release
+        } else if (LOWORD(wp) != TB_THUMBTRACK && g_settings.grain != trackPos(g_grain)) {
+            g_settings.grain = trackPos(g_grain);  // rebuilding the noise is slow, so not while dragging
             if (g_on) applyFilter();
         }
         return 0;
@@ -191,10 +189,7 @@ LRESULT CALLBACK mainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         toggle();
         return 0;
     case WM_DISPLAYCHANGE:
-        if (g_on) {
-            applyColor(g_settings.grain);
-            showGrain();
-        }
+        if (g_on) applyFilter();
         return 0;
     case WM_ENDSESSION:
         if (wp) {
@@ -215,8 +210,8 @@ LRESULT CALLBACK mainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }  // namespace
 
 int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int) {
-    CreateMutexW(nullptr, FALSE, L"Local\\EInkFilter");  // held until the process ends
-    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    // Held until the process ends. Null means an elevated instance owns it.
+    if (!CreateMutexW(nullptr, FALSE, L"Local\\EInkFilter") || GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
     INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_BAR_CLASSES};
     InitCommonControlsEx(&icc);

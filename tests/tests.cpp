@@ -44,6 +44,8 @@ static void testColor() {
     checkNear(apply(m, 1, 1, 1), {228 / 255.f, 225 / 255.f, 213 / 255.f}, 1e-4f);
     checkNear(apply(m, 0, 0, 0), {63 / 255.f, 63 / 255.f, 63 / 255.f}, 1e-4f);
     checkNear(apply(m, 1, 0, 0)[0], 63 / 255.f + 0.299f * (228 - 63) / 255.f, 1e-4f);
+    checkNear(apply(m, 0, 1, 0)[0], 63 / 255.f + 0.587f * (228 - 63) / 255.f, 1e-4f);
+    checkNear(apply(m, 0, 0, 1)[0], 63 / 255.f + 0.114f * (228 - 63) / 255.f, 1e-4f);
 
     // mean grain does not shift the paper colour; ink is unchanged
     Matrix g = buildMatrix(50, 6);
@@ -111,11 +113,20 @@ static void testFilter() {
     check(sameMatrix(current(), A));
     Sleep(1000);
     check(f.apply(B) == ApplyResult::Ok);
+    check(sameMatrix(current(), B));
     Sleep(1000);
     check(f.restore() && sameMatrix(current(), identityMatrix()));
     // a foreign matrix is left alone
+    if (!sameMatrix(current(), identityMatrix())) return;  // never write over someone else's
     setRaw(X);
     check(f.apply(A) == ApplyResult::Foreign);
+    check(f.restore() && sameMatrix(current(), X));
+    setRaw(identityMatrix());
+    // also when it replaced ours after we applied
+    const bool applied = f.apply(A) == ApplyResult::Ok;
+    check(applied);
+    if (!applied) return;
+    setRaw(X);
     check(f.restore() && sameMatrix(current(), X));
     setRaw(identityMatrix());
 }
