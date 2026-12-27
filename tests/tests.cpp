@@ -1,5 +1,6 @@
 #include "../src/color.h"
 #include "../src/filter.h"
+#include "../src/grain.h"
 #include "../src/settings.h"
 
 #include <windows.h>
@@ -119,6 +120,27 @@ static void testFilter() {
     setRaw(identityMatrix());
 }
 
+static void testGrain() {
+    GrainOverlay g;
+    check(g.show(6));
+    check(g.windows().size() == static_cast<size_t>(GetSystemMetrics(SM_CMONITORS)));
+    Sleep(1000);
+    for (HWND h : g.windows()) {
+        RECT window{};
+        check(GetWindowRect(h, &window));
+        MONITORINFO monitor{sizeof(monitor)};
+        check(GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONULL), &monitor));
+        check(EqualRect(&window, &monitor.rcMonitor));  // physical pixels, full coverage
+        const POINT center{(window.left + window.right) / 2, (window.top + window.bottom) / 2};
+        check(WindowFromPoint(center) != h);  // click-through
+        check(GetForegroundWindow() != h);
+    }
+    const auto old = g.windows();
+    check(g.show(3));
+    for (HWND h : old) check(!IsWindow(h));  // no leftover windows
+    check(g.show(0) && g.windows().empty());
+}
+
 int main(int argc, char** argv) {
     const auto temp = std::filesystem::temp_directory_path() / ("eink-tests-" + std::to_string(GetCurrentProcessId()));
     testColor();
@@ -126,6 +148,7 @@ int main(int argc, char** argv) {
     std::filesystem::remove_all(temp);
     if (argc > 1 && std::strcmp(argv[1], "--screen") == 0) {
         testFilter();
+        testGrain();
     }
     if (failures) {
         printf("%d check(s) failed\n", failures);
