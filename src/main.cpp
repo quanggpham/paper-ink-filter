@@ -5,6 +5,7 @@
 #include <windowsx.h>
 
 #include <cwchar>
+#include <string>
 
 #include "filter.h"
 #include "grain.h"
@@ -21,7 +22,7 @@ GrainOverlay g_overlay;
 Settings g_settings;
 std::filesystem::path g_dir;
 bool g_on = false;
-HWND g_main, g_dialog, g_warmth, g_grain;
+HWND g_main, g_dialog, g_warmth, g_grain, g_warmthLabel, g_grainLabel;
 UINT g_taskbarCreated;
 
 void tray(DWORD action, const wchar_t* info = nullptr) {
@@ -80,9 +81,15 @@ void toggle() {
 
 int trackPos(HWND trackbar) { return static_cast<int>(SendMessageW(trackbar, TBM_GETPOS, 0, 0)); }
 
+void showValues() {
+    SetWindowTextW(g_warmthLabel, (L"Độ ấm: " + std::to_wstring(trackPos(g_warmth))).c_str());
+    SetWindowTextW(g_grainLabel, (L"Độ hạt: " + std::to_wstring(trackPos(g_grain))).c_str());
+}
+
 LRESULT CALLBACK dialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_HSCROLL:
+        showValues();
         if (reinterpret_cast<HWND>(lp) == g_warmth) {
             g_settings.warmth = trackPos(g_warmth);
             if (g_on) applyColor(g_overlay.windows().empty() ? 0 : g_settings.grain);
@@ -142,15 +149,16 @@ void openSettings() {
         return c;
     };
     // Each label precedes its trackbar so screen readers name the trackbar after it.
-    auto slider = [&](const wchar_t* label, int y, int max, int value) {
-        child(L"STATIC", label, 0, 0, 20, y + 6, 70, 22);
-        HWND bar = child(TRACKBAR_CLASSW, label, TBS_HORZ | WS_TABSTOP, 0, 95, y, 305, 34);
+    auto slider = [&](HWND& label, int y, int max, int value) {
+        label = child(L"STATIC", L"", 0, 0, 20, y + 6, 95, 22);
+        HWND bar = child(TRACKBAR_CLASSW, L"", TBS_HORZ | WS_TABSTOP, 0, 120, y, 280, 34);
         SendMessageW(bar, TBM_SETRANGE, TRUE, MAKELPARAM(0, max));
         SendMessageW(bar, TBM_SETPOS, TRUE, value);
         return bar;
     };
-    g_warmth = slider(L"Độ ấm", 15, 100, g_settings.warmth);
-    g_grain = slider(L"Độ hạt", 60, 24, g_settings.grain);
+    g_warmth = slider(g_warmthLabel, 15, 100, g_settings.warmth);
+    g_grain = slider(g_grainLabel, 60, 24, g_settings.grain);
+    showValues();
     child(L"STATIC",
           L"Để giống giấy nhất: đặt máy đọc sách hoặc tờ giấy trắng cạnh màn hình, rồi hạ độ sáng bằng nút trên "
           L"màn hình đến khi hai nền sáng ngang nhau.",
