@@ -1,8 +1,12 @@
 #include "../src/color.h"
+#include "../src/settings.h"
+
+#include <windows.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <numeric>
 
 static int failures = 0;
@@ -54,8 +58,28 @@ static void testColor() {
     check(mean(grainAlpha(64, 64, 0, 1)) == 0);
 }
 
+static void write(const std::filesystem::path& file, const char* text) { std::ofstream(file, std::ios::binary) << text; }
+
+static void testSettings(const std::filesystem::path& root) {
+    const auto emptyDir = root / "empty", dir = root / "settings";
+    std::filesystem::create_directories(emptyDir);
+
+    check(loadSettings(emptyDir) == Settings{});
+    check(saveSettings(dir, {30, 0, true}));
+    check(loadSettings(dir) == Settings{30, 0, true});
+    write(dir / "settings.ini", "[app]\nwarmth=999\ngrain=-4\n");
+    check(loadSettings(dir) == Settings{100, 0, false});  // clamped
+    write(dir / "settings.ini", "[app]\ngrain=999\n");
+    check(loadSettings(dir) == Settings{60, 24, false});
+    write(dir / "settings.ini", "\x01\x02 rác");
+    check(loadSettings(dir) == Settings{});
+}
+
 int main() {
+    const auto temp = std::filesystem::temp_directory_path() / ("eink-tests-" + std::to_string(GetCurrentProcessId()));
     testColor();
+    testSettings(temp);
+    std::filesystem::remove_all(temp);
     if (failures) {
         printf("%d check(s) failed\n", failures);
         return 1;
