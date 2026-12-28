@@ -11,7 +11,7 @@ It changes how the screen looks, not how it works: the monitor still emits light
 
 ## Use
 
-1. Run `eink.exe`. It starts turned off, with an icon in the notification area.
+1. Download `eink.exe` from the [latest release](https://github.com/quanggpham/paper-ink-filter/releases/latest) and run it. It starts turned off, with an icon in the notification area. The file is not code-signed, so Windows may show a warning; choose **More info > Run anyway** if you trust it.
 2. Click the icon or press `Win+Alt+E` to turn the filter on or off.
 3. Right-click the icon for **Settings** and **Exit**.
 
