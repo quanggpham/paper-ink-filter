@@ -148,8 +148,10 @@ static void testGrain() {
     }
     const auto old = g.windows();
     check(g.show(3));
-    for (HWND h : old) check(!IsWindow(h));  // no leftover windows
+    check(g.windows() == old);  // repainted in place, so no flash
+    for (HWND h : old) check(IsWindow(h));
     check(g.show(0) && g.windows().empty());
+    for (HWND h : old) check(!IsWindow(h));  // no leftover windows
 }
 
 int main(int argc, char** argv) {

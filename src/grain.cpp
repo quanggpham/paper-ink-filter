@@ -2,18 +2,22 @@
 
 #include "color.h"
 
-static HWND createWindow(const RECT& rc, int grain) {
-    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+static HWND createWindow(const RECT& rc) {
     const HINSTANCE instance = GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
     wc.lpfnWndProc = DefWindowProcW;
     wc.hInstance = instance;
     wc.lpszClassName = L"EInkGrain";
     RegisterClassW(&wc);  // fails harmlessly once registered
-    HWND hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                                wc.lpszClassName, L"", WS_POPUP, rc.left, rc.top, w, h, nullptr, nullptr, instance, nullptr);
-    if (!hwnd) return nullptr;
+    const HWND hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                                wc.lpszClassName, L"", WS_POPUP, rc.left, rc.top, rc.right - rc.left,
+                                      rc.bottom - rc.top, nullptr, nullptr, instance, nullptr);
+    if (hwnd) SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);  // optional: screenshots stay clean where supported
+    return hwnd;
+}
 
+static bool paint(HWND hwnd, const RECT& rc, int grain) {
+    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
     BITMAPINFO bi{};
     bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
     void* bits = nullptr;
@@ -34,30 +38,45 @@ static HWND createWindow(const RECT& rc, int grain) {
     if (bmp) DeleteObject(bmp);
     if (mem) DeleteDC(mem);
     ReleaseDC(nullptr, screen);
-    if (!ok) {
-        DestroyWindow(hwnd);
-        return nullptr;
+    return ok != FALSE;
+}
+
+static bool covers(const std::vector<HWND>& windows, const std::vector<RECT>& monitors) {
+    if (windows.size() != monitors.size()) return false;
+    for (size_t i = 0; i < windows.size(); ++i) {
+        RECT rc{};
+        if (!GetWindowRect(windows[i], &rc) || !EqualRect(&rc, &monitors[i])) return false;
     }
-    SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);  // optional: screenshots stay clean where supported
-    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-    return hwnd;
+    return true;
 }
 
 bool GrainOverlay::show(int grain) {
-    hide();
-    if (grain <= 0) return true;
+    if (grain <= 0) {
+        hide();
+        return true;
+    }
     std::vector<RECT> monitors;
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT rc, LPARAM list) -> BOOL {
         reinterpret_cast<std::vector<RECT>*>(list)->push_back(*rc);
         return TRUE;
     }, reinterpret_cast<LPARAM>(&monitors));
-    for (const RECT& rc : monitors) {
-        const HWND hwnd = createWindow(rc, grain);
-        if (!hwnd) {
+    // Windows that still fit are repainted in place: recreating them leaves a visible gap without grain.
+    const bool reuse = covers(windows_, monitors);
+    if (!reuse) hide();
+    for (size_t i = 0; i < monitors.size(); ++i) {
+        if (!reuse) {
+            const HWND hwnd = createWindow(monitors[i]);
+            if (!hwnd) {
+                hide();
+                return false;
+            }
+            windows_.push_back(hwnd);
+        }
+        if (!paint(windows_[i], monitors[i], grain)) {
             hide();
             return false;
         }
-        windows_.push_back(hwnd);
+        if (!reuse) ShowWindow(windows_[i], SW_SHOWNOACTIVATE);
     }
     return !windows_.empty();
 }
