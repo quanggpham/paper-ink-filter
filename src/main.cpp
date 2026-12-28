@@ -32,7 +32,7 @@ void tray(DWORD action, const wchar_t* info = nullptr) {
     n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     n.uCallbackMessage = kTrayMessage;
     n.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(n.szTip, g_on ? L"E-ink: đang bật" : L"E-ink: đang tắt");
+    wcscpy_s(n.szTip, g_on ? L"E-ink: on" : L"E-ink: off");
     if (info) {
         n.uFlags |= NIF_INFO;
         wcscpy_s(n.szInfoTitle, L"E-ink");
@@ -53,8 +53,8 @@ bool applyColor(int grain) {
     g_filter.restore();  // leaves another program's matrix alone
     g_on = false;
     tray(NIM_MODIFY, result == ApplyResult::Foreign
-                         ? L"Một ứng dụng khác đang đổi màu màn hình. Hãy tắt nó rồi thử lại."
-                         : L"Không đổi được màu màn hình.");
+                         ? L"Another app is changing the screen color. Close it and try again."
+                         : L"Could not change the screen color.");
     return false;
 }
 
@@ -67,7 +67,7 @@ void turnOff() {
     if (!g_on) return;
     g_overlay.hide();
     g_on = !g_filter.restore();
-    tray(NIM_MODIFY, g_on ? L"Không đổi được màu màn hình." : nullptr);
+    tray(NIM_MODIFY, g_on ? L"Could not change the screen color." : nullptr);
 }
 
 void toggle() {
@@ -82,8 +82,8 @@ void toggle() {
 int trackPos(HWND trackbar) { return static_cast<int>(SendMessageW(trackbar, TBM_GETPOS, 0, 0)); }
 
 void showValues() {
-    SetWindowTextW(g_warmthLabel, (L"Độ ấm: " + std::to_wstring(trackPos(g_warmth))).c_str());
-    SetWindowTextW(g_grainLabel, (L"Độ hạt: " + std::to_wstring(trackPos(g_grain))).c_str());
+    SetWindowTextW(g_warmthLabel, (L"Warmth: " + std::to_wstring(trackPos(g_warmth))).c_str());
+    SetWindowTextW(g_grainLabel, (L"Grain: " + std::to_wstring(trackPos(g_grain))).c_str());
 }
 
 LRESULT CALLBACK dialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -128,14 +128,14 @@ void openSettings() {
     wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     RegisterClassW(&wc);
     constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    g_dialog = CreateWindowExW(0, wc.lpszClassName, L"Cài đặt", style, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, nullptr,
+    g_dialog = CreateWindowExW(0, wc.lpszClassName, L"Settings", style, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, nullptr,
                                nullptr, instance, nullptr);
     if (!g_dialog) return;
 
     // shortcut: sized for the monitor it opens on; handle WM_DPICHANGED if dragging between scales matters.
     const UINT dpi = GetDpiForWindow(g_dialog);
     auto dp = [dpi](int v) { return MulDiv(v, dpi, 96); };
-    RECT rc{0, 0, dp(420), dp(230)};
+    RECT rc{0, 0, dp(420), dp(245)};
     AdjustWindowRectExForDpi(&rc, style, FALSE, 0, dpi);
     SetWindowPos(g_dialog, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
 
@@ -160,10 +160,10 @@ void openSettings() {
     g_grain = slider(g_grainLabel, 60, 24, g_settings.grain);
     showValues();
     child(L"STATIC",
-          L"Để giống giấy nhất: đặt máy đọc sách hoặc tờ giấy trắng cạnh màn hình, rồi hạ độ sáng bằng nút trên "
-          L"màn hình đến khi hai nền sáng ngang nhau.",
-          0, 0, 20, 110, 380, 65);
-    child(L"BUTTON", L"Đóng", BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK, 300, 185, 100, 30);
+          L"For the closest match to paper, hold an e-reader or a sheet of white paper next to the monitor, then "
+          L"lower the monitor's brightness with its own buttons until both look equally bright.",
+          0, 0, 20, 110, 380, 85);
+    child(L"BUTTON", L"Close", BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK, 300, 202, 100, 30);
 
     g_settings.guideShown = true;
     ShowWindow(g_dialog, SW_SHOW);
@@ -173,8 +173,8 @@ void openSettings() {
 
 void showMenu(int x, int y) {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, kMenuSettings, L"Cài đặt");
-    AppendMenuW(menu, MF_STRING, kMenuExit, L"Thoát");
+    AppendMenuW(menu, MF_STRING, kMenuSettings, L"Settings");
+    AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit");
     SetForegroundWindow(g_main);  // otherwise the menu does not close on an outside click
     const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, 0, g_main, nullptr);
     PostMessageW(g_main, WM_NULL, 0, 0);
@@ -229,7 +229,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     g_settings = loadSettings(g_dir);
 
     if (!g_filter.init()) {
-        MessageBoxW(nullptr, L"Không đổi được màu màn hình.", L"E-ink", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Could not change the screen color.", L"E-ink", MB_ICONERROR);
         return 1;
     }
 
@@ -245,7 +245,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
 
     tray(NIM_ADD);
     if (!RegisterHotKey(g_main, kHotKey, MOD_WIN | MOD_ALT | MOD_NOREPEAT, 'E'))
-        tray(NIM_MODIFY, L"Phím Win+Alt+E đang được ứng dụng khác dùng. Bấm icon để bật/tắt.");
+        tray(NIM_MODIFY, L"Win+Alt+E is used by another app. Click the tray icon to turn the filter on or off.");
     if (!g_settings.guideShown) openSettings();
 
     MSG msg;
